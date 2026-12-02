@@ -1,7 +1,6 @@
 // api/polish-lyrics.js
-// Uses the Claude API (Anthropic) to improve user-written lyrics:
-// better grammar, rhyme, and emotional impact, same theme/meaning.
-// The ANTHROPIC_API_KEY stays here on the server and never reaches the browser.
+// Uses Gemini (free API) to improve user-written lyrics:
+// better grammar, rhyme, and emotional flow, while keeping the same language and meaning.
 
 export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
@@ -20,40 +19,36 @@ export default async function handler(req, res) {
     return res.status(400).json({ error: 'lyrics zaroori hain' });
   }
 
+  const prompt =
+    'You are a song lyrics editor. Improve the grammar, rhyme, and emotional flow of these song lyrics. ' +
+    'Keep the same language, meaning, and overall length. Return ONLY the improved lyrics, with no extra commentary or preamble:\n\n' +
+    lyrics;
+
   try {
-    const response = await fetch('https://api.anthropic.com/v1/messages', {
-      method: 'POST',
-      headers: {
-        'x-api-key': process.env.ANTHROPIC_API_KEY,
-        'anthropic-version': '2023-06-01',
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        model: 'claude-3-5-haiku-20241022',
-        max_tokens: 1000,
-        system:
-          'You polish song lyrics (Hindi, English, or Hinglish). Keep the same language, theme and meaning the user wrote. Improve grammar, rhyme/rhythm, and emotional impact. Return ONLY the improved lyrics text, with no preamble, no explanation, no quotes around it.',
-        messages: [{ role: 'user', content: String(lyrics).slice(0, 3000) }],
-      }),
-    });
+    const response = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${process.env.GEMINI_API_KEY}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [{ role: 'user', parts: [{ text: prompt }] }],
+        }),
+      }
+    );
 
     const data = await response.json();
 
     if (!response.ok) {
-      return res.status(502).json({ error: data.error?.message || 'Claude API ne error diya' });
+      return res.status(502).json({ error: data.error?.message || 'Gemini API ne error diya' });
     }
 
-    const polished = (data.content || [])
-      .filter((b) => b.type === 'text')
-      .map((b) => b.text)
-      .join('\n')
-      .trim();
+    const improved = data.candidates?.[0]?.content?.parts?.map((p) => p.text).join('\n').trim();
 
-    if (!polished) {
-      return res.status(502).json({ error: 'Koi jawab nahi mila' });
+    if (!improved) {
+      return res.status(502).json({ error: 'Sudhaar nahi mila' });
     }
 
-    return res.status(200).json({ polished });
+    return res.status(200).json({ polished: improved });
   } catch (err) {
     return res.status(500).json({ error: 'Server error', detail: err.message });
   }
