@@ -1,7 +1,7 @@
 // api/chat.js
-// A simple Claude-powered chatbot for SurAI Studio.
-// Takes the conversation so far and returns Claude's next reply.
-// The ANTHROPIC_API_KEY stays here on the server and never reaches the browser.
+// A simple Gemini-powered chatbot for SurAI Studio (free tier, no credit card needed).
+// Takes the conversation so far and returns Gemini's next reply.
+// The GEMINI_API_KEY stays here on the server and never reaches the browser.
 
 export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
@@ -20,42 +20,41 @@ export default async function handler(req, res) {
     return res.status(400).json({ error: 'messages zaroori hain' });
   }
 
-  // Keep only the last 20 turns so requests stay small and cheap.
+  // Keep only the last 20 turns so requests stay small.
   const trimmed = messages.slice(-20);
 
+  const contents = trimmed.map((m) => ({
+    role: m.role === 'user' ? 'user' : 'model',
+    parts: [{ text: String(m.content).slice(0, 2000) }],
+  }));
+
   try {
-    const response = await fetch('https://api.anthropic.com/v1/messages', {
-      method: 'POST',
-      headers: {
-        'x-api-key': process.env.ANTHROPIC_API_KEY,
-        'anthropic-version': '2023-06-01',
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        model: 'claude-3-5-haiku-20241022',
-        max_tokens: 500,
-        system:
-          'You are the friendly assistant inside SurAI Studio, an AI song-generation app. ' +
-          'Help the user brainstorm song ideas, themes, lyrics direction, and music styles (bhajans, DJ remixes, romantic songs, etc). ' +
-          'Reply in the same language the user writes in (Hindi, English, or Hinglish). Keep replies short and conversational.',
-        messages: trimmed.map((m) => ({
-          role: m.role === 'user' ? 'user' : 'assistant',
-          content: String(m.content).slice(0, 2000),
-        })),
-      }),
-    });
+    const response = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${process.env.GEMINI_API_KEY}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          systemInstruction: {
+            parts: [{
+              text:
+                'You are the friendly assistant inside SurAI Studio, an AI song-generation app. ' +
+                'Help the user brainstorm song ideas, themes, lyrics direction, and music styles (bhajans, DJ remixes, romantic songs, etc). ' +
+                'Reply in the same language the user writes in (Hindi, English, or Hinglish). Keep replies short and conversational.',
+            }],
+          },
+          contents,
+        }),
+      }
+    );
 
     const data = await response.json();
 
     if (!response.ok) {
-      return res.status(502).json({ error: data.error?.message || 'Claude API ne error diya' });
+      return res.status(502).json({ error: data.error?.message || 'Gemini API ne error diya' });
     }
 
-    const reply = (data.content || [])
-      .filter((b) => b.type === 'text')
-      .map((b) => b.text)
-      .join('\n')
-      .trim();
+    const reply = data.candidates?.[0]?.content?.parts?.map((p) => p.text).join('\n').trim();
 
     if (!reply) {
       return res.status(502).json({ error: 'Koi jawab nahi mila' });
